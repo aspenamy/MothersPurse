@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Updated for 12.1.7.
+- Fixed marks not showing in Bagnon.
+
 ## 0.1.1
 
 - First press marks setting: the key can mark favorite before junk.

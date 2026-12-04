@@ -1,4 +1,4 @@
-## Interface: 120105
+## Interface: 120107
 ## Title: Mother's Purse
 ## Notes: Hover an item in your bags and press Space to mark it as junk or a favorite, or Shift+Space to set it aside for the auction house.
 ## Author: Astreae

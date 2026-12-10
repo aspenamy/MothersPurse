@@ -63,8 +63,7 @@ local function BuildMarkKeysPage(parentCategory)
   intro:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12)
   intro:SetWidth(600)
   intro:SetJustifyH("LEFT")
-  intro:SetText("Pick the key for each mark. Each key steps through its marks from top to bottom, starting with "
-    .. "the one picked under First press marks on the main page, then back to regular. Marks set to Off aren't on any key.")
+  intro:SetText("Pick a key for each mark. Each key steps through its marks from top to bottom, then back to regular.")
 
   local top = -110
   local function ColumnX(i) return FIRST_COL_X + (i - 1) * COL_W end

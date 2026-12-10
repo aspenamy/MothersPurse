@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- New marks for disenchant, bank, keep and PvP. They're off until you put them on a key on the new Mark keys settings page.
+- First press marks can now be any mark that's on a key, not just junk or favorite.
+- Any mark can go on Space, Shift+Space or Ctrl+Space, and each key steps through its own marks. Space and Shift+Space work the same as before unless you change them.
+- Items marked for the bank move into the bank or Warband bank when you open it.
+- Sell All Junk and BetterBags never sell an item with any mark but junk.
+
 ## 0.1.2
 
 - Updated for 12.1.7.

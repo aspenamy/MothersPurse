@@ -4,16 +4,22 @@
 -- Diablo-style item marking for your bags:
 --   1. Hover an item and press Space to cycle it through junk, favorite and
 --      back to regular. Shift+Space sets it aside for the auction house.
+--      Each mark can be moved to Space, Shift+Space or Ctrl+Space in the
+--      settings, and the disenchant, bank, keep and PvP marks start out on
+--      no key at all.
 --   2. Marked items get a visual (Bags.lua): junk is greyed with a torn
 --      slash, favorites get a blue bookmark, auction items a coin that glows
---      while the auction house is open. Works in Blizzard's bags and bank,
---      Baganator, Bagnon, BetterBags and Auctionator (one file each, all
---      behind the safety switch in Hookups.lua).
+--      while the auction house is open, and the other marks a badge in the
+--      top left. Works in Blizzard's bags and bank, Baganator, Bagnon,
+--      BetterBags and Auctionator (one file each, all behind the safety
+--      switch in Hookups.lua).
 --   3. Blizzard's Sell All Junk button sells what you marked (Merchant.lua).
 --      Grey items count as junk unless you mark them otherwise.
+--   4. Items marked for the bank move there when the bank opens (Bank.lua).
 --
 -- Space is only taken over while the mouse is on a bag item and you're out
--- of combat, so it jumps as normal everywhere else.
+-- of combat, so it jumps as normal everywhere else. Shift+Space and
+-- Ctrl+Space are only taken over when a mark is set to use them.
 -------------------------------------------------------------------------------
 
 local ADDON_NAME, ns = ...
@@ -23,11 +29,35 @@ ns.MEDIA = "Interface\\AddOns\\" .. ADDON_NAME .. "\\media\\"
 -- Marks stored per item. Anything not in the table is regular. REGULAR is
 -- only stored to keep a grey item from being treated as junk automatically.
 ns.JUNK, ns.FAVORITE, ns.AUCTION, ns.REGULAR = "junk", "fav", "auction", "regular"
-ns.MARK_LABELS = { junk = "Junk", fav = "Favorite", auction = "Auction" }
+ns.DISENCHANT, ns.BANK, ns.KEEP, ns.PVP = "de", "bank", "keep", "pvp"
 
--- Space steps through one of these in order, then back to regular.
-local JUNK_FIRST = { ns.JUNK, ns.FAVORITE }
-local FAV_FIRST = { ns.FAVORITE, ns.JUNK }
+-- Every mark, in the order a key steps through them.
+ns.MARK_ORDER = { ns.JUNK, ns.FAVORITE, ns.AUCTION, ns.DISENCHANT, ns.BANK, ns.KEEP, ns.PVP }
+ns.MARK_LABELS = {
+  junk = "Junk", fav = "Favorite", auction = "Auction",
+  de = "Disenchant", bank = "Bank", keep = "Keep", pvp = "PvP",
+}
+-- What the tooltip hint says the next press will do.
+local MARK_ACTIONS = {
+  junk = "Mark as junk", fav = "Mark as favorite", auction = "Mark for auction",
+  de = "Mark to disenchant", bank = "Mark for the bank", keep = "Mark to keep", pvp = "Mark as PvP",
+}
+
+-- Marks that Sell All Junk never sells, even on a grey item.
+local PROTECTED = { fav = true, auction = true, de = true, bank = true, keep = true, pvp = true }
+function ns.IsProtected(mark)
+  return mark ~= nil and PROTECTED[mark] or false
+end
+
+-- Which key each mark is on. PLAIN is the mark key alone, SHIFT and CTRL are
+-- the mark key with that held, NONE leaves the mark off every key.
+ns.PLAIN, ns.SHIFT, ns.CTRL, ns.NONE = "PLAIN", "SHIFT", "CTRL", "NONE"
+ns.MODIFIERS = { ns.PLAIN, ns.SHIFT, ns.CTRL }
+local MARK_KEY_DEFAULTS = {
+  junk = ns.PLAIN, fav = ns.PLAIN, auction = ns.SHIFT,
+  de = ns.NONE, bank = ns.NONE, keep = ns.NONE, pvp = ns.NONE,
+}
+ns.MARK_KEY_DEFAULTS = MARK_KEY_DEFAULTS
 
 -- Backpack, the four bags and the reagent bag. Selling only looks here.
 ns.FIRST_BAG = Enum.BagIndex.Backpack
@@ -45,7 +75,8 @@ local DEFAULTS = {
   ahGlow     = true,   -- auction items glow while the auction house is open
   autoSell   = true,   -- sell junk as a vendor opens (only with BetterBags' seller)
   forgetDays = 90,     -- forget marks on gear not seen in this many days, 0 = never
-  firstMark  = "junk", -- what the first press marks, junk or fav
+  firstMark  = "junk", -- the mark that comes first on whichever key it's on
+  bankMove   = "character", -- where bank marks go when the bank opens: character, account or off
 }
 
 local db
@@ -245,7 +276,8 @@ function ns.CanAuction(bag, slot)
 end
 
 function ns.CountMarks()
-  local counts = { junk = 0, fav = 0, auction = 0 }
+  local counts = {}
+  for _, mark in ipairs(ns.MARK_ORDER) do counts[mark] = 0 end
   for _, mark in pairs(db.marks) do
     if counts[mark] then counts[mark] = counts[mark] + 1 end
   end
@@ -263,16 +295,39 @@ end
 -- Marking the hovered item
 -------------------------------------------------------------------------------
 
-local function Cycle()
-  return db.firstMark == ns.FAVORITE and FAV_FIRST or JUNK_FIRST
-end
-
-local function NextInCycle(mark)
-  local cycle = Cycle()
-  for i, m in ipairs(cycle) do
-    if m == mark then return cycle[i + 1] end   -- nil after the last = regular
+-- The marks on one key, in order. The First press marks setting moves its
+-- mark to the front on whichever key it's on.
+local function Rotation(modifier)
+  local rotation = {}
+  for _, mark in ipairs(ns.MARK_ORDER) do
+    if db.markKeys[mark] == modifier and mark ~= db.firstMark then table.insert(rotation, mark) end
   end
-  return cycle[1]   -- regular or auction start the cycle over
+  if db.markKeys[db.firstMark] == modifier then table.insert(rotation, 1, db.firstMark) end
+  return rotation
+end
+ns.Rotation = Rotation
+
+-- What the next press of this key does to the item at bag/slot. Returns
+-- changes = false when the key has nothing to do there (say, only auction on
+-- a bound item), and otherwise the new mark, nil for regular.
+local function NextMark(modifier, bag, slot)
+  local rotation = Rotation(modifier)
+  if #rotation == 0 then return false end
+  local mark = ns.GetMark(bag, slot)
+  local start = 1
+  for i, m in ipairs(rotation) do
+    if m == mark then start = i + 1 end
+  end
+  local onKey = start > 1
+  for i = start, #rotation do
+    local m = rotation[i]
+    -- Bound items skip auction.
+    if m ~= ns.AUCTION or ns.CanAuction(bag, slot) then return true, m end
+  end
+  -- Past the end: back to regular, but only if this key put the mark there.
+  -- A key never clears a mark that belongs to another key.
+  if onKey then return true, nil end
+  return false
 end
 
 local hovered   -- { bag = n, slot = n } while the tooltip shows a bag item
@@ -285,19 +340,13 @@ local function ShowError(msg)
   end
 end
 
-local function MarkHovered(toggleAuction)
+local function MarkHovered(modifier)
   if not hovered or InCombatLockdown() then return end
   local bag, slot = hovered.bag, hovered.slot
-  local mark = ns.GetMark(bag, slot)
-  if toggleAuction then
-    -- Taking an auction mark off always works, even if the item has since bound.
-    if mark ~= ns.AUCTION and not ns.CanAuction(bag, slot) then
-      ShowError("That item can't be sold on the auction house.")
-      return
-    end
-    mark = (mark ~= ns.AUCTION) and ns.AUCTION or nil
-  else
-    mark = NextInCycle(mark)
+  local changes, mark = NextMark(modifier, bag, slot)
+  if not changes then
+    ShowError("That item can't be sold on the auction house.")
+    return
   end
   for _, other in ipairs(LinkedSlots(bag, slot)) do
     if mark ~= ns.AUCTION or ns.CanAuction(other[1], other[2]) then
@@ -329,38 +378,49 @@ local function KeyText()
   return "|cffffffff[" .. GetBindingText(db.key) .. "]|r"
 end
 
+local KEY_PREFIX = { PLAIN = "", SHIFT = "Shift + ", CTRL = "Ctrl + " }
+
 local function AddHints(tooltip, bag, slot)
   local mark = ns.GetMark(bag, slot)
-  local nextMark = NextInCycle(mark)
-  local action = nextMark and ("Mark as " .. ns.MARK_LABELS[nextMark]:lower()) or "Unmark item"
-  tooltip:AddLine(" ")
-  tooltip:AddLine(KeyText() .. "  " .. action, HINT_R, HINT_G, HINT_B)
-  if mark == ns.AUCTION then
-    tooltip:AddLine("Shift + " .. KeyText() .. "  Remove auction mark", HINT_R, HINT_G, HINT_B)
-  elseif ns.CanAuction(bag, slot) then
-    tooltip:AddLine("Shift + " .. KeyText() .. "  Mark for auction", HINT_R, HINT_G, HINT_B)
+  local first = true
+  for _, modifier in ipairs(ns.MODIFIERS) do
+    local changes, nextMark = NextMark(modifier, bag, slot)
+    if changes then
+      if first then
+        tooltip:AddLine(" ")
+        first = false
+      end
+      local action = nextMark and MARK_ACTIONS[nextMark] or "Unmark item"
+      tooltip:AddLine(KEY_PREFIX[modifier] .. KeyText() .. "  " .. action, HINT_R, HINT_G, HINT_B)
+    end
   end
-  -- Sell All Junk skips favorites, but a right-click at a vendor still sells
+  -- Sell All Junk skips these, but a right-click at a vendor still sells
   -- them, so say so while one is open.
-  if mark == ns.FAVORITE and MerchantFrame and MerchantFrame:IsShown() then
-    tooltip:AddLine("Favorite. Right-clicking will still sell it.", 1, 0.3, 0.3, true)
+  if ns.IsProtected(mark) and mark ~= ns.AUCTION and MerchantFrame and MerchantFrame:IsShown() then
+    tooltip:AddLine(ns.MARK_LABELS[mark] .. ". Right-clicking will still sell it.", 1, 0.3, 0.3, true)
   end
 end
 
--- The override binding clicks this button. LeftButton is the cycle key,
--- RightButton is the same key with Shift held.
+-- The override bindings click this button: LeftButton for the mark key,
+-- RightButton with Shift held, MiddleButton with Ctrl held.
 -- It has no size or anchor, so it never shows on screen.
+local BUTTON_MODIFIER = { LeftButton = ns.PLAIN, RightButton = ns.SHIFT, MiddleButton = ns.CTRL }
+local MODIFIER_BUTTON = { PLAIN = "LeftButton", SHIFT = "RightButton", CTRL = "MiddleButton" }
+local MODIFIER_PREFIX = { PLAIN = "", SHIFT = "SHIFT-", CTRL = "CTRL-" }
+
 local clicker = CreateFrame("Button", "MothersPurseClickButton", UIParent)
 clicker:RegisterForClicks("AnyDown")   -- fire once per press, not on both down and up
 clicker:SetScript("OnClick", function(_, mouseButton)
-  MarkHovered(mouseButton == "RightButton")
+  local modifier = BUTTON_MODIFIER[mouseButton]
+  if modifier then MarkHovered(modifier) end
 end)
 
 -------------------------------------------------------------------------------
 -- Borrowing the key
 --
 -- While the tooltip shows an item in your bags, the key (Space by default)
--- and Shift+key are pointed at the clicker. The moment the tooltip clears or
+-- and Shift+key and Ctrl+key, for those that have marks on them, are pointed
+-- at the clicker. The moment the tooltip clears or
 -- hides, or combat starts, they go back to whatever they were. Bindings can't
 -- change in combat, so marking is off until combat ends.
 -------------------------------------------------------------------------------
@@ -378,8 +438,12 @@ end
 
 local function Borrow()
   if bound or InCombatLockdown() then return end
-  SetOverrideBindingClick(bindOwner, true, db.key, clicker:GetName(), "LeftButton")
-  SetOverrideBindingClick(bindOwner, true, "SHIFT-" .. db.key, clicker:GetName(), "RightButton")
+  for _, modifier in ipairs(ns.MODIFIERS) do
+    if #Rotation(modifier) > 0 then
+      SetOverrideBindingClick(bindOwner, true, MODIFIER_PREFIX[modifier] .. db.key,
+        clicker:GetName(), MODIFIER_BUTTON[modifier])
+    end
+  end
   bound = true
 end
 
@@ -456,11 +520,15 @@ local function InitDB()
   if type(db.hookups) ~= "table" then db.hookups = {} end -- hookup id -> state (Hookups.lua)
   if type(db.key) ~= "string" or db.key == "" then db.key = DEFAULTS.key end
   if type(db.forgetDays) ~= "number" then db.forgetDays = DEFAULTS.forgetDays end
+  if type(db.markKeys) ~= "table" then db.markKeys = {} end -- mark -> PLAIN, SHIFT, CTRL or NONE
+  for mark, modifier in pairs(MARK_KEY_DEFAULTS) do
+    if db.markKeys[mark] == nil then db.markKeys[mark] = modifier end
+  end
 end
 
 -- Called by the options page when a setting changes.
 function ns.ApplySetting(key)
-  if key == "key" or key == "enabled" then Release() end
+  if key == "key" or key == "enabled" or key == "markKeys" then Release() end
   Fire("SettingsChanged", key)
 end
 
@@ -479,8 +547,14 @@ handlers.ADDON_LOADED = function(name)
   Fire("Loaded")
   if not db.shownWelcome then
     db.shownWelcome = true
-    ns.Print("loaded. Hover an item in your bags and press %s to mark it as junk or a favorite, Shift+%s for auction. /purse for more.",
+    db.shownNewMarks = true
+    ns.Print("loaded. Hover an item in your bags and press %s to mark it as junk or a favorite, Shift+%s for auction. "
+      .. "Marks for disenchant, bank, keep and PvP can be turned on in /purse config.",
       GetBindingText(db.key), GetBindingText(db.key))
+  elseif not db.shownNewMarks then
+    -- Once, for players who had Mother's Purse before these marks existed.
+    db.shownNewMarks = true
+    ns.Print("new marks for disenchant, bank, keep and PvP. Turn them on in /purse config.")
   end
 end
 
@@ -523,12 +597,24 @@ end)
 local function ShowHelp()
   local version = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version")) or "?"
   local counts = ns.CountMarks()
-  ns.Print("v%s. Hover a bag item: %s cycles %s, regular. Shift+%s toggles auction.",
-    version, GetBindingText(db.key), db.firstMark == ns.FAVORITE and "favorite, junk" or "junk, favorite", GetBindingText(db.key))
-  print(("  marked: %d junk, %d favorite, %d auction"):format(counts.junk, counts.fav, counts.auction))
+  ns.Print("v%s. Hover a bag item and press:", version)
+  local keyName = GetBindingText(db.key)
+  for _, modifier in ipairs(ns.MODIFIERS) do
+    local rotation = Rotation(modifier)
+    if #rotation > 0 then
+      local labels = {}
+      for _, mark in ipairs(rotation) do table.insert(labels, ns.MARK_LABELS[mark]:lower()) end
+      print(("  %s%s - %s, regular"):format(KEY_PREFIX[modifier], keyName, table.concat(labels, ", ")))
+    end
+  end
+  local parts = {}
+  for _, mark in ipairs(ns.MARK_ORDER) do
+    if counts[mark] > 0 then table.insert(parts, ("%d %s"):format(counts[mark], ns.MARK_LABELS[mark]:lower())) end
+  end
+  print("  marked: " .. (#parts > 0 and table.concat(parts, ", ") or "nothing yet"))
   print("  /purse config - open the settings page")
   print("  /purse toggle - turn marking on or off")
-  print("  /purse clear junk | fav | auction | all - remove marks")
+  print("  /purse clear junk | fav | auction | de | bank | keep | pvp | all - remove marks")
   print("  /purse retry - turn hookups back on after they switched themselves off")
   for _, hookup in ipairs(ns.hookups) do
     if hookup.present then
@@ -550,7 +636,8 @@ SlashCmdList.MOTHERSPURSE = function(input)
   elseif cmd == "retry" then
     ns.RetryHookups()
   elseif cmd == "clear" then
-    local which = ({ junk = ns.JUNK, fav = ns.FAVORITE, favorite = ns.FAVORITE, auction = ns.AUCTION })[arg]
+    local which = ({ junk = ns.JUNK, fav = ns.FAVORITE, favorite = ns.FAVORITE, auction = ns.AUCTION,
+      de = ns.DISENCHANT, disenchant = ns.DISENCHANT, bank = ns.BANK, keep = ns.KEEP, pvp = ns.PVP })[arg]
     if which then
       ns.ClearMarks(which)
       ns.Print("cleared %s marks.", ns.MARK_LABELS[which]:lower())
@@ -558,7 +645,7 @@ SlashCmdList.MOTHERSPURSE = function(input)
       ns.ClearMarks(nil)
       ns.Print("cleared all marks.")
     else
-      ns.Print("use /purse clear junk, fav, auction or all.")
+      ns.Print("use /purse clear junk, fav, auction, de, bank, keep, pvp or all.")
     end
   else
     ShowHelp()

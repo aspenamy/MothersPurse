@@ -24,6 +24,7 @@ MothersPurse.lua
 Hookups.lua
 Bags.lua
 Merchant.lua
+Bank.lua
 Baganator.lua
 Bagnon.lua
 BetterBags.lua

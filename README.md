@@ -9,9 +9,14 @@ your bags: hover an item and press a key.
   favorite and back to regular. Shift+Space sets the item aside for the
   auction house, or takes it back off. To start with favorite, pick it under First
   press marks in settings.
+- **More marks if you want them.** Disenchant, bank, keep and PvP marks are
+  off until you put them on a key on the Mark keys settings page. Any mark can go
+  on Space, Shift+Space or Ctrl+Space, and each key steps through its own marks.
+  Ctrl+Space is only borrowed once a mark is on it.
 - **Marks show on the item.** Junk is greyed out with a torn slash across it,
   favorites get a blue bookmark in the top left corner, and auction items a
-  gold coin in the top right.
+  gold coin in the top right. Disenchant gets a violet sparkle, bank a chest,
+  keep a green padlock and PvP crossed swords, all in the top left.
 - **The tooltip says what the key will do.** Hovering shows a line at the
   bottom of the tooltip like "Mark as junk" or "Unmark item".
 - **Auction only where it makes sense.** Soulbound, warbound and quest items
@@ -23,7 +28,10 @@ your bags: hover an item and press a key.
 - **Blizzard's Sell All Junk sells your junk.** The vendor's Sell All Junk
   button sells what you marked as junk along with the grey items it always
   sells, 12 per click, so anything sold by mistake is still on the buyback
-  tab. Favorites and auction items are never sold.
+  tab. Items with any other mark are never sold.
+- **Bank items move on their own.** Items marked for the bank move into the
+  bank (or the Warband bank, in settings) when you open it. Hold Shift while
+  opening the bank to skip it.
 - **Exact items.** Gear is marked per copy, so marking one ring leaves an
   identical second ring alone. Stackable items like herbs are marked by type.
 - **Settings page** under Options > AddOns > Mother's Purse, or `/purse config`.
@@ -42,7 +50,7 @@ your bags: hover an item and press a key.
   category follow your marks.
 - **Bagnon**, for your own character's bags and bank.
 - **BetterBags.** Marks show on its items, BetterBags never sells or
-  destroys a favorite (its window says why), and your junk sells through
+  destroys an item with any mark but junk (its window says why), and your junk sells through
   BetterBags' seller as soon as you open a vendor. Hold Shift while opening the
   vendor to skip that, the same as BetterBags' own Auto Sell. When BetterBags
   merges identical gear into one button, marking it marks every copy.
@@ -65,5 +73,5 @@ looks wrong in either of them, please let us know.
 | `/purse` | Show help and how many items are marked |
 | `/purse config` | Open the settings page |
 | `/purse toggle` | Turn marking on or off |
-| `/purse clear junk / fav / auction / all` | Remove marks |
+| `/purse clear junk / fav / auction / de / bank / keep / pvp / all` | Remove marks |
 | `/purse retry` | Turn hookups back on after they switched themselves off |

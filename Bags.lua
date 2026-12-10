@@ -16,6 +16,7 @@ local _, ns = ...
 local DIM_ALPHA = 0.55
 local SLASH_ALPHA = 0.85
 local COIN = "Interface\\MoneyFrame\\UI-GoldIcon"
+local BADGES = { de = "Disenchant", bank = "Bank", keep = "Keep", pvp = "PvP" }
 
 -- parent defaults to the button. Baganator hands us a corner frame to hang
 -- the overlay from, so the overlay hides whenever Baganator hides it.
@@ -40,6 +41,12 @@ function ns.GetOverlay(button, parent)
   o.bookmark:SetTexture(ns.MEDIA .. "Bookmark")
   o.bookmark:SetSize(10, 10)
   o.bookmark:SetPoint("TOPLEFT", 1, 0)
+
+  -- Disenchant, bank, keep and PvP share the top left corner with the
+  -- bookmark. An item only ever has one mark, so they never overlap.
+  o.badge = o:CreateTexture(nil, "OVERLAY")
+  o.badge:SetSize(12, 12)
+  o.badge:SetPoint("TOPLEFT", 1, -1)
 
   o.coin = o:CreateTexture(nil, "OVERLAY")
   o.coin:SetTexture(COIN)
@@ -96,6 +103,9 @@ function ns.DrawMark(button, mark, bag, slot)
   o.slash:SetShown(junk)
   o.bookmark:SetShown(mark == ns.FAVORITE)
   o.coin:SetShown(mark == ns.AUCTION)
+  local badge = mark and BADGES[mark]
+  if badge then o.badge:SetTexture(ns.MEDIA .. badge) end
+  o.badge:SetShown(badge ~= nil)
 
   local glow = mark == ns.AUCTION and ns.atAuctionHouse and settings.ahGlow
   o.glow:SetShown(glow)

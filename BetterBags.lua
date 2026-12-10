@@ -16,8 +16,8 @@
 -- Selling: every sale BetterBags makes (Auto Sell, its vendor dock, selling a
 -- category) checks each item with Seller:StillThere just before selling it,
 -- and its automation lists what it would sell or destroy with a
--- BlockedReason. Mother's Purse adds favorites to both, so BetterBags never
--- sells or destroys one and says why in its own window. Going the other way,
+-- BlockedReason. Mother's Purse adds every marked item except junk to both,
+-- so BetterBags never sells or destroys one and says why in its own window. Going the other way,
 -- junk marked in Mother's Purse is sold through BetterBags' seller, which
 -- paces sales so the vendor doesn't answer "That object is busy."
 -------------------------------------------------------------------------------
@@ -25,7 +25,7 @@
 local _, ns = ...
 
 local hookup = ns.NewHookup("betterbags", "BetterBags",
-  "BetterBags can sell your favorites and won't show marks")
+  "BetterBags can sell your marked items and won't show marks")
 
 ns.On("Loaded", function()
   local AceAddon = LibStub and LibStub("AceAddon-3.0", true)
@@ -138,16 +138,16 @@ ns.On("Loaded", function()
 
   -- Every sale item and automation entry BetterBags has carries a bag and slot.
   -- One that doesn't means BetterBags changed, so it errors and the switch flips.
-  local function IsFavorite(data)
+  local function IsProtected(data)
     local bag, slot = data.bagid or data.bag, data.slotid or data.slot
     if not (bag and slot) then error("a BetterBags item without a bag and slot") end
-    return ns.MarkToShow(bag, slot) == ns.FAVORITE
+    return ns.IsProtected(ns.MarkToShow(bag, slot))
   end
 
   local StillThere = seller.StillThere
   seller.StillThere = function(self, data, ...)
     if not hookup.off and type(data) == "table" then
-      local ok, favorite = hookup:Safely(IsFavorite, data)
+      local ok, favorite = hookup:Safely(IsProtected, data)
       -- An item that couldn't be checked isn't sold this time either.
       if not ok or favorite then return nil end
     end
@@ -157,8 +157,8 @@ ns.On("Loaded", function()
   local BlockedReason = automation.BlockedReason
   automation.BlockedReason = function(self, data, ...)
     if not hookup.off and type(data) == "table" then
-      local ok, favorite = hookup:Safely(IsFavorite, data)
-      if not ok or favorite then return "Marked as a favorite in Mother's Purse." end
+      local ok, favorite = hookup:Safely(IsProtected, data)
+      if not ok or favorite then return "Marked to keep in Mother's Purse." end
     end
     return BlockedReason(self, data, ...)
   end

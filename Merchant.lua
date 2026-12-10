@@ -5,11 +5,11 @@
 -- told to skip any or add others. While the "Sell marked junk with Sell All
 -- Junk" setting is on, Mother's Purse takes over its click: it sells what you
 -- marked as junk plus the grey items Blizzard would have sold, but never your
--- favorites or auction items, 12 per click. 12 is the size of the vendor's
+-- items with any other mark, 12 per click. 12 is the size of the vendor's
 -- buyback tab, so anything sold by mistake can still be bought back.
 --
 -- With the setting off, the button is Blizzard's again, and the best we can
--- do is warn when one of your favorites is grey.
+-- do is warn when an item you marked to keep is grey.
 -------------------------------------------------------------------------------
 
 local _, ns = ...
@@ -25,14 +25,14 @@ local function IsGrey(info)
 end
 
 -- Calls fn(bag, slot, info, price) for each item the button sells: marked
--- junk, plus grey items that aren't favorites or marked for auction.
+-- junk, plus grey items with no other mark.
 local function EachSellable(fn)
   for bag = ns.FIRST_BAG, ns.LAST_BAG do
     for slot = 1, C_Container.GetContainerNumSlots(bag) do
       local info = C_Container.GetContainerItemInfo(bag, slot)
       if info and not info.hasNoValue then
         local mark = ns.GetMark(bag, slot)
-        if mark == ns.JUNK or (IsGrey(info) and mark ~= ns.FAVORITE and mark ~= ns.AUCTION) then
+        if mark == ns.JUNK or (IsGrey(info) and not ns.IsProtected(mark)) then
           local price = ItemSellPrice(info.itemID)
           if price > 0 and fn(bag, slot, info, price) == false then return end
         end
@@ -142,12 +142,12 @@ local function UpdateJunkButton()
   junkButton:SetEnabled(hasJunk)
 end
 
-local function CountGreyFavorites()
+local function CountGreyProtected()
   local count = 0
   for bag = ns.FIRST_BAG, ns.LAST_BAG do
     for slot = 1, C_Container.GetContainerNumSlots(bag) do
       local info = C_Container.GetContainerItemInfo(bag, slot)
-      if info and IsGrey(info) and ns.GetMark(bag, slot) == ns.FAVORITE then
+      if info and IsGrey(info) and ns.IsProtected(ns.GetMark(bag, slot)) then
         count = count + 1
       end
     end
@@ -164,11 +164,11 @@ local function AddToTooltip(self)
       GameTooltip:AddLine(("%d item%s, %s"):format(count, count == 1 and "" or "s", GetMoneyString(total, true)), 1, 1, 1)
     end
     GameTooltip:AddLine(("Sells your junk marks and grey items, up to %d per click, so you can buy any of them back. "
-      .. "Favorites and auction items are never sold."):format(PER_CLICK), nil, nil, nil, true)
+      .. "Items with any other mark are never sold."):format(PER_CLICK), nil, nil, nil, true)
   else
-    local count = CountGreyFavorites()
+    local count = CountGreyProtected()
     if count > 0 then
-      GameTooltip:AddLine(("This also sells %d grey item%s you marked as a favorite."):format(count, count == 1 and "" or "s"),
+      GameTooltip:AddLine(("This also sells %d grey item%s you marked to keep."):format(count, count == 1 and "" or "s"),
         1, 0.3, 0.3, true)
     end
   end
@@ -179,9 +179,9 @@ local function OnMerchantShow()
   UpdateJunkButton()
   local sellAllJunk = C_MerchantFrame.IsSellAllJunkEnabled and C_MerchantFrame.IsSellAllJunkEnabled()
   if not takenOver and sellAllJunk then
-    local count = CountGreyFavorites()
+    local count = CountGreyProtected()
     if count > 0 then
-      ns.Print("%d of your favorites %s grey, so Blizzard's Sell All Junk button would sell %s.",
+      ns.Print("%d of your marked items %s grey, so Blizzard's Sell All Junk button would sell %s.",
         count, count == 1 and "is" or "are", count == 1 and "it" or "them")
     end
   end
